@@ -32,6 +32,7 @@
 #include <bitset>
 #include <unordered_map>
 #include <vector>
+#include <string>
 #include <cstdint>
 #include <filesystem>
 
@@ -66,6 +67,16 @@ enum AltsoundSampleType {
 	OVERLAY
 };
 
+// Streams that a sample row stops when its command arrives (altsound.csv STOPS column)
+struct AltsoundStops {
+	bool music = false;      // the MUSIC stream (channel 0)
+	bool jingle = false;     // the JINGLE stream (channel 1)
+	bool sfx = false;        // all SFX streams (channel -1)
+	std::vector<int> groups; // the SFX streams of these exclusive groups (GROUP column)
+
+	bool any() const { return music || jingle || sfx || !groups.empty(); }
+};
+
 // Structure to hold information about active streams
 struct _stream_info {
 	unsigned int hstream = 0;
@@ -78,6 +89,7 @@ struct _stream_info {
 	bool stop_music = false;
 	bool loop = false;
 	float gain = 1.0f;
+	int group = 0; // exclusive group of an SFX stream (altsound.csv GROUP), 0 = none
 };
 
 // Structure for storing G-Sound ducking profiles
@@ -124,7 +136,11 @@ typedef struct _altsound_sample_info {
 	bool loop;
 	bool stop;
 	std::string name;
-	std::string fname;
+	std::string fname; // empty: a control row, which plays nothing and only stops streams
+
+	// optional altsound.csv columns after FNAME (see README)
+	int group = 0;       // GROUP: exclusive group of a channel -1 sample, 0 = none
+	AltsoundStops stops; // STOPS: streams stopped when the command arrives
 } AltsoundSampleInfo;
 
 // DAR_TODO do we need "duck" here?

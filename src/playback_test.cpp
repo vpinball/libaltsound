@@ -1,0 +1,299 @@
+// ---------------------------------------------------------------------------
+// playback_test.cpp
+//
+// Automated playback tests for the altsound.csv format. Every test writes a
+// small pack (altsound.csv + constant-level WAV samples) to a temporary
+// folder, sends sound commands through the public API in real time and
+// checks the mixed output that AltSound hands to the audio callback: with
+// constant samples, the output level at any time is the sum of the playing
+// samples times their volume, so which streams play (and how loud) can be
+// read off the output.
+//
+// Usage: altsound_playback_test [test name ...]   (no names: all tests)
+// Exit code 0 when all tests pass. Registered with CTest (ctest).
+// ---------------------------------------------------------------------------
+// license:BSD-3-Clause
+// ---------------------------------------------------------------------------
+
+#ifdef _WIN32
+#define NOMINMAX
+#endif
+
+#include "altsound.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+static constexpr uint32_t RATE = 44100;
+static constexpr float TOLERANCE = 0.012f;
+
+// ---------------------------------------------------------------------------
+// Output capture
+// ---------------------------------------------------------------------------
+
+static std::mutex g_mutex;
+static std::vector<float> g_out; // left channel of everything AltSound mixed
+
+static void capture(const float* samples, size_t frameCount, uint32_t, uint32_t channels, void*)
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	for (size_t i = 0; i < frameCount; ++i)
+		g_out.push_back(samples[i * channels]);
+}
+
+static size_t framesSoFar()
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	return g_out.size();
+}
+
+// mean output level from t0 to t1 seconds after the frame mark
+static float level(size_t mark, double t0, double t1)
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	const size_t a = mark + static_cast<size_t>(t0 * RATE);
+	const size_t b = std::min(g_out.size(), mark + static_cast<size_t>(t1 * RATE));
+	if (b <= a)
+		return NAN;
+	double sum = 0.0;
+	for (size_t i = a; i < b; ++i)
+		sum += g_out[i];
+	return static_cast<float>(sum / static_cast<double>(b - a));
+}
+
+// ---------------------------------------------------------------------------
+// Pack helpers
+// ---------------------------------------------------------------------------
+
+static fs::path g_root; // <tmp>/altsound_playback_test, the "PinMAME" folder
+
+// mono 16 bit WAV, constant `value` for `seconds`, or the given frames
+static void writeWav(const fs::path& path, const std::vector<int16_t>& frames)
+{
+	std::ofstream f(path, std::ios::binary);
+	auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+	auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+	const uint32_t bytes = static_cast<uint32_t>(frames.size() * 2);
+	f.write("RIFF", 4); u32(36 + bytes); f.write("WAVE", 4);
+	f.write("fmt ", 4); u32(16); u16(1); u16(1); u32(RATE); u32(RATE * 2); u16(2); u16(16);
+	f.write("data", 4); u32(bytes);
+	f.write(reinterpret_cast<const char*>(frames.data()), bytes);
+}
+
+static std::vector<int16_t> constant(float value, double seconds)
+{
+	return std::vector<int16_t>(static_cast<size_t>(seconds * RATE), static_cast<int16_t>(std::lround(value * 32767.0f)));
+}
+
+static std::vector<int16_t> concat(std::vector<int16_t> a, const std::vector<int16_t>& b)
+{
+	a.insert(a.end(), b.begin(), b.end());
+	return a;
+}
+
+struct Pack {
+	std::string game;
+	fs::path dir;
+
+	explicit Pack(const std::string& game_in) : game(game_in), dir(g_root / "altsound" / game_in)
+	{
+		fs::remove_all(dir);
+		fs::create_directories(dir / "samples");
+	}
+
+	void sample(const std::string& name, const std::vector<int16_t>& frames) const
+	{
+		writeWav(dir / "samples" / name, frames);
+	}
+
+	void csv(const std::string& content) const
+	{
+		std::ofstream(dir / "altsound.csv") << content;
+	}
+};
+
+// starts AltSound for the pack (WPC DCS: two bytes per command)
+static bool start(const Pack& pack)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		g_out.clear();
+	}
+	if (!AltSoundInit(g_root.string(), pack.game, RATE, 2, 256))
+		return false;
+	AltSoundSetHardwareGen(ALTSOUND_HARDWARE_GEN_WPCDCS);
+	AltSoundSetAudioCallback(capture, nullptr);
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	return true;
+}
+
+// sends a command, returns the output frame count at that moment
+static size_t send(unsigned int cmd)
+{
+	const size_t mark = framesSoFar();
+	AltSoundProcessCommand((cmd >> 8) & 0xFF, 0);
+	AltSoundProcessCommand(cmd & 0xFF, 0);
+	return mark;
+}
+
+static void wait(double seconds)
+{
+	std::this_thread::sleep_for(std::chrono::microseconds(static_cast<long long>(seconds * 1e6)));
+}
+
+// ---------------------------------------------------------------------------
+// Checks
+// ---------------------------------------------------------------------------
+
+static int g_failures = 0;
+
+static void expect(const char* what, size_t mark, double t0, double t1, float expected)
+{
+	// While nothing plays at all, miniaudio's node graph reads no frames and AltSound hands no
+	// buffers to the callback: no output there is silence
+	float got = level(mark, t0, t1);
+	if (std::isnan(got) && expected == 0.0f)
+		got = 0.0f;
+	const bool ok = std::fabs(got - expected) <= TOLERANCE;
+	std::printf("  %-4s %-58s %6.3f (expected %6.3f)\n", ok ? "ok" : "FAIL", what, got, expected);
+	if (!ok)
+		++g_failures;
+}
+
+static const char* HEADER = "ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME";
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+// a classic pack without the optional columns plays as before
+static void testClassic()
+{
+	Pack pack("classic");
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("sfx.wav", constant(0.1f, 0.6));
+	pack.csv(std::string(HEADER) + "\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\"\n"
+		"0x0010,-1,50,100,0,0,\"sfx ducks music to 50\",\"samples/sfx.wav\"\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t m = send(0x0001);
+	wait(0.4);
+	const size_t s = send(0x0010);
+	wait(1.0);
+	AltSoundShutdown();
+
+	expect("music alone", m, 0.1, 0.35, 0.2f);
+	expect("music ducked to 50 % + sfx", s, 0.1, 0.5, 0.2f * 0.5f + 0.1f);
+	expect("music back after the sfx (loops past its end)", s, 0.75, 0.95, 0.2f);
+}
+
+// GROUP: a new sample of a group stops the group's playing sample
+static void testGroups()
+{
+	Pack pack("groups");
+	pack.sample("a.wav", constant(0.1f, 2.0));
+	pack.sample("b.wav", constant(0.2f, 2.0));
+	pack.sample("c.wav", constant(0.05f, 2.0));
+	pack.csv(std::string(HEADER) + ",GROUP\n"
+		"0x0010,-1,100,100,0,0,\"a in group 1\",\"samples/a.wav\",1\n"
+		"0x0011,-1,100,100,0,0,\"b in group 1\",\"samples/b.wav\",1\n"
+		"0x0012,-1,100,100,0,0,\"c without group\",\"samples/c.wav\",\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t m = send(0x0010);
+	send(0x0012);
+	wait(0.5);
+	const size_t r = send(0x0011);
+	wait(0.6);
+	AltSoundShutdown();
+
+	expect("a + c", m, 0.1, 0.4, 0.15f);
+	expect("b replaced a, c plays on", r, 0.1, 0.5, 0.25f);
+}
+
+// STOPS and control rows (no sample)
+static void testStops()
+{
+	Pack pack("stops");
+	pack.sample("music.wav", constant(0.1f, 1.0));
+	pack.sample("loop.wav", constant(0.2f, 1.0));
+	pack.sample("sfxloop.wav", constant(0.05f, 1.0));
+	pack.sample("sfx.wav", constant(0.3f, 3.0));
+	pack.csv(std::string(HEADER) + ",STOPS,GROUP\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",,\n"
+		"0x0002,1,100,100,100,0,\"jingle loop\",\"samples/loop.wav\",,\n"
+		"0x0003,-1,100,100,100,0,\"sfx loop in group 2\",\"samples/sfxloop.wav\",,2\n"
+		"0x0004,-1,100,100,0,0,\"sfx\",\"samples/sfx.wav\",,\n"
+		"0x0020,-1,100,100,0,0,\"stops the jingle and group 2\",-,jingle|2,\n"
+		"0x0021,-1,100,100,0,0,\"stops sfx\",,sfx,\n"
+		"0x0022,-1,100,100,0,0,\"stops all\",,all,\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t m = send(0x0001);
+	send(0x0002);
+	send(0x0003);
+	wait(0.4);
+	const size_t a = send(0x0020);
+	wait(0.4);
+	const size_t b = send(0x0004);
+	wait(0.4);
+	const size_t c = send(0x0021);
+	wait(0.4);
+	send(0x0003);
+	send(0x0002);
+	wait(0.4);
+	const size_t d = send(0x0022);
+	wait(0.4);
+	AltSoundShutdown();
+
+	expect("music + jingle loop + sfx loop", m, 0.1, 0.35, 0.35f);
+	expect("control row stopped the jingle and group 2", a, 0.1, 0.35, 0.1f);
+	expect("music + sfx", b, 0.1, 0.35, 0.4f);
+	expect("control row stopped the sfx", c, 0.1, 0.35, 0.1f);
+	expect("control row stopped everything", d, 0.1, 0.35, 0.0f);
+}
+
+// ---------------------------------------------------------------------------
+
+int main(int argc, const char* argv[])
+{
+	g_root = fs::temp_directory_path() / "altsound_playback_test";
+	fs::create_directories(g_root);
+	AltSoundSetLogger(g_root.string(), ALTSOUND_LOG_LEVEL_ERROR, false);
+
+	const std::vector<std::pair<std::string, std::function<void()>>> tests = {
+		{ "classic", testClassic },
+		{ "groups", testGroups },
+		{ "stops", testStops },
+	};
+
+	for (const auto& test : tests) {
+		bool run = argc < 2;
+		for (int i = 1; i < argc; ++i)
+			run |= test.first == argv[i];
+		if (!run)
+			continue;
+		std::printf("%s\n", test.first.c_str());
+		test.second();
+	}
+
+	std::printf("%s (%d failed)\n", g_failures ? "FAILED" : "PASSED", g_failures);
+	return g_failures ? 1 : 0;
+}

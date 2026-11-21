@@ -46,6 +46,55 @@ AltSoundPause(false);
 AltSoundShutdown();
 ```
 
+## altsound.csv
+
+The classic AltSound format: one row per sound command after a header row, `#` starts a comment line.
+
+```
+ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME
+0x0001,0,100,100,100,0,"main theme","music/main.ogg"
+0x0042,-1,50,80,0,0,"callout","voice/jackpot.wav"
+```
+
+| column    | meaning |
+|-----------|---------|
+| `ID`      | sound command (hex). Several rows with the same ID: one of them is picked at random |
+| `CHANNEL` | `0` music (one at a time, a new one replaces it), `1` jingle (one at a time), `-1` sound effect / voice (mix freely) |
+| `DUCK`    | music volume in % while the sample plays (the lowest of all playing samples wins). A jingle with `DUCK` < 0 pauses the music until it ends |
+| `GAIN`    | sample volume in % |
+| `LOOP`    | `100` loops the sample until it is stopped |
+| `STOP`    | `1` on a jingle: stops the music |
+| `NAME`    | description |
+| `FNAME`   | sample file, relative to the pack folder |
+
+### Optional columns
+
+Packs can add columns after `FNAME`. They are found by their header name (case does not matter, any
+order), and an empty field means the default. Older libaltsound versions read only the first eight
+columns and ignore them.
+
+| column   | default | meaning |
+|----------|---------|---------|
+| `GROUP`  | none    | exclusive group (number > 0) of a `CHANNEL -1` sample: a new sample of the group stops the one of the group that plays, as a channel of a DCS sound board does |
+| `STOPS`  | none    | streams stopped when the command arrives, before its own sample starts: `music`, `jingle`, `sfx` (all `CHANNEL -1` samples), `all`, or group numbers, separated by `\|` or blanks, e.g. `jingle\|2\|3` |
+
+A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what
+`STOPS` (or `STOP = 1`) names, e.g. a command that ends all running sounds:
+
+```
+ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME,STOPS
+0x03E7,-1,100,100,0,0,"stop all",-,all
+```
+
+Older libaltsound versions refuse a pack with an empty `FNAME`; with `-` they load it and the row just
+plays nothing.
+
+## Testing
+
+`altsound_test <cmdlog.txt>` plays a recorded command log through a pack. `altsound_playback_test`
+(also run by `ctest --test-dir build`) checks the playback rules automatically: it writes small packs
+of constant-level samples to the temp folder, sends commands in real time and checks the mixed output.
+
 ## Building:
 
 #### Windows (x64)

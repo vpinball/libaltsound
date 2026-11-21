@@ -301,6 +301,39 @@ static void testLoopPoints()
 	expect("music + loop body again, no tail", j, 0.53, 1.5, 0.2f + 0.15f);
 }
 
+// DUCKS, DUCK_ATTACK and DUCK_RELEASE: ramped ducking of the music and the jingle
+static void testDuckingRamps()
+{
+	Pack pack("ducking_ramps");
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("loop.wav", constant(0.1f, 1.0));
+	pack.sample("speech.wav", constant(0.0f, 1.0)); // silent: only its ducking shows
+	pack.csv(std::string(HEADER) + ",DUCKS,DUCK_ATTACK,DUCK_RELEASE\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",,,\n"
+		"0x0002,1,100,100,100,0,\"jingle loop\",\"samples/loop.wav\",,,\n"
+		"0x0010,-1,50,100,0,0,\"ducks music and jingle with ramps\",\"samples/speech.wav\",music|jingle,200,400\n"
+		"0x0011,-1,50,100,0,0,\"ducks the music at once (classic)\",\"samples/speech.wav\",,,\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	const size_t m = send(0x0002);
+	wait(0.5);
+	const size_t d = send(0x0010);
+	wait(2.0);
+	const size_t c = send(0x0011);
+	wait(1.3);
+	AltSoundShutdown();
+
+	expect("music + jingle", m, 0.1, 0.45, 0.3f);
+	expect("attack: halfway down after 100 ms", d, 0.08, 0.12, 0.3f - 0.15f * 0.5f);
+	expect("both ducked to 50 %", d, 0.3, 0.9, 0.15f);
+	expect("release: halfway back 200 ms after the end", d, 1.18, 1.22, 0.15f + 0.15f * 0.5f);
+	expect("both back", d, 1.5, 1.9, 0.3f);
+	expect("classic DUCK: music at once, jingle not ducked", c, 0.02, 0.9, 0.2f * 0.5f + 0.1f);
+	expect("music back at once", c, 1.05, 1.25, 0.3f);
+}
+
 // ---------------------------------------------------------------------------
 
 int main(int argc, const char* argv[])
@@ -314,6 +347,7 @@ int main(int argc, const char* argv[])
 		{ "groups", testGroups },
 		{ "stops", testStops },
 		{ "loop_points", testLoopPoints },
+		{ "ducking_ramps", testDuckingRamps },
 	};
 
 	for (const auto& test : tests) {

@@ -79,10 +79,18 @@ columns and ignore them.
 | `STOPS`      | none    | streams stopped when the command arrives, before its own sample starts: `music`, `jingle`, `sfx` (all `CHANNEL -1` samples), `all`, or group numbers, separated by `\|` or blanks, e.g. `jingle\|2\|3` |
 | `LOOP_START` | `0`  | with `LOOP = 100`: frame of the sample file where the repetition starts. What comes before (an intro) plays once |
 | `LOOP_END`   | end of the file | with `LOOP = 100`: frame where playback jumps back to `LOOP_START` (exclusive) |
+| `DUCKS`      | `music` | what the row's `DUCK` lowers while its sample plays: `music`, `jingle` or both (`music\|jingle`) |
+| `DUCK_ATTACK`  | `0`   | ms to ramp down to the ducked volume when the sample starts |
+| `DUCK_RELEASE` | `0`   | ms to ramp back when the sample ends or is stopped |
 
 Loop points are frames of the file (at its own sample rate), so a recorded loop can be cut
 sample-exact: e.g. music that plays an intro once and then repeats its body
 (`LOOP_START` = length of the intro) needs no separate intro sample.
+
+Each playing music / jingle stream is ducked to the lowest `DUCK` of the samples that duck it. When
+that level goes down, it ramps over the `DUCK_ATTACK` of the sample that ducks it further; when it
+goes back up, over the `DUCK_RELEASE` of the sample that ducked it before. With the defaults the
+ducking works as in the classic format: the music only, at once.
 
 A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what
 `STOPS` (or `STOP = 1`) names, e.g. a command that ends all running sounds:

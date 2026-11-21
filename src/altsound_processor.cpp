@@ -157,6 +157,10 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	new_stream->group       = samples[sample_idx].group;
 	new_stream->loop_start  = samples[sample_idx].loop_start;
 	new_stream->loop_end    = samples[sample_idx].loop_end;
+	new_stream->ducks_music     = samples[sample_idx].ducks_music;
+	new_stream->ducks_jingle    = samples[sample_idx].ducks_jingle;
+	new_stream->duck_attack_ms  = samples[sample_idx].duck_attack_ms;
+	new_stream->duck_release_ms = samples[sample_idx].duck_release_ms;
 
 	const int sample_channel = samples[sample_idx].channel;
 
@@ -767,20 +771,49 @@ void ALTSOUNDCALLBACK AltsoundProcessor::music_callback(unsigned int handle, uns
 
 void AltsoundProcessor::updateDucking()
 {
-	if (!cur_mus_stream) {
-		// No music is currently playing.  If a music file starts later,
-		// handleCmd will set its volume
+	// The music is ducked by the lowest DUCK of the streams that duck it (all by default), the
+	// jingle by the streams with DUCKS jingle. The ducking is the stream's fader, on top of its
+	// volume (GAIN): a change ramps over DUCK_ATTACK of the stream that ducks it further, or over
+	// DUCK_RELEASE of the stream that ducked it before (immediately by default)
+	if (cur_mus_stream)
+		duckStream(cur_mus_stream, true);
+	else
 		ALT_INFO(0, "No music stream. Skipping.");
+
+	if (cur_jin_stream)
+		duckStream(cur_jin_stream, false);
+}
+
+// ---------------------------------------------------------------------------
+
+void AltsoundProcessor::duckStream(AltsoundStreamInfo* target, const bool music)
+{
+	ALT_INFO(0, "Adjusting %s volume", music ? "MUSIC" : "JINGLE");
+
+	const AltsoundStreamInfo* by = nullptr;
+	const float level = getMinDucking(target, music, by);
+	ALT_INFO(0, "Min ducking value: %.02f", level);
+
+	if (target->duck_applied && level == target->duck_level)
+		return;
+
+	unsigned int ramp_ms = 0;
+	if (!target->duck_applied)
+		ramp_ms = 0; // a new stream starts at the ducked level
+	else if (level < target->duck_level)
+		ramp_ms = by ? by->duck_attack_ms : 0;
+	else
+		ramp_ms = target->duck_level_release_ms;
+
+	if (!MiniAudio_ChannelSetFade(target->hstream, level, ramp_ms)) {
+		ALT_ERROR(0, "FAILED MiniAudio_ChannelSetFade(%u): %s", target->hstream, get_miniaudio_err());
 		return;
 	}
+	ALT_INFO(0, "Ducking stream(%u) to %.02f over %u ms", target->hstream, level, ramp_ms);
 
-	ALT_INFO(0, "Adjusting MUSIC volume");
-	const float min_ducking = getMinDucking();
-	ALT_INFO(0, "Min ducking value: %.02f", min_ducking);
-
-	// set new music volume
-	const float adj_mus_vol = cur_mus_stream->gain * min_ducking;
-	setStreamVolume(cur_mus_stream->hstream, adj_mus_vol);
+	target->duck_applied = true;
+	target->duck_level = level;
+	target->duck_level_release_ms = by ? by->duck_release_ms : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -836,13 +869,14 @@ void AltsoundProcessor::applyStops(const AltsoundStops& stops)
 
 // ---------------------------------------------------------------------------
 
-float AltsoundProcessor::getMinDucking()
+float AltsoundProcessor::getMinDucking(const AltsoundStreamInfo* target, const bool music, const AltsoundStreamInfo*& by)
 {
 	ALT_DEBUG(0, "BEGIN: AltsoundProcessor::getMinDucking()");
 	ALT_INDENT;
 
 	float min_ducking = 1.0f;
 	int num_x_streams = 0;
+	by = nullptr;
 
 	for (size_t index = 0; index < channel_stream.size(); ++index) {
 		const auto stream = channel_stream[index];
@@ -851,6 +885,9 @@ float AltsoundProcessor::getMinDucking()
 			ALT_INFO(1, "Channel_stream[%u]: STREAM: %u  DUCKING: %0.02f", index, stream->hstream, stream->ducking);
 
 			num_x_streams++;
+
+			if (stream == target || !(music ? stream->ducks_music : stream->ducks_jingle))
+				continue;
 
 			if (stream->ducking < 0) {
 				// Special case. Jingle ducking < 0 pauses music stream in
@@ -861,7 +898,10 @@ float AltsoundProcessor::getMinDucking()
 				continue;
 			}
 
-			min_ducking = std::min(min_ducking, stream->ducking);
+			if (stream->ducking < min_ducking) {
+				min_ducking = stream->ducking;
+				by = stream;
+			}
 		}
 	}
 	ALT_INFO(0, "Num active streams: %d", num_x_streams);

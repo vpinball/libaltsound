@@ -155,6 +155,30 @@ bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value)
 	return true;
 }
 
+bool MiniAudio_ChannelSetFade(unsigned int hstream, float value, unsigned int ms)
+{
+	if (hstream == MINIAUDIO_NO_STREAM) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	std::lock_guard<std::mutex> lock(g_streamMapMutex);
+	auto it = g_streamMap.find(hstream);
+	if (it == g_streamMap.end()) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	if (it->second.sound) {
+		if (ms == 0)
+			altsound_ma_sound_set_fade_in_pcm_frames(it->second.sound, value, value, 0);
+		else
+			altsound_ma_sound_set_fade_in_milliseconds(it->second.sound, -1.0f, value, ms); // -1: from the current level
+	}
+	MiniAudio_ErrorSetCode(MA_SUCCESS);
+	return true;
+}
+
 unsigned int MiniAudio_ChannelSetSync(unsigned int hstream, unsigned int type, void* proc, void* user)
 {
 	if (hstream == MINIAUDIO_NO_STREAM || !proc) {

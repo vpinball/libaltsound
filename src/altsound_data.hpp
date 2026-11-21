@@ -92,6 +92,15 @@ struct _stream_info {
 	int group = 0; // exclusive group of an SFX stream (altsound.csv GROUP), 0 = none
 	uint64_t loop_start = 0; // loop points in frames of the sample file (altsound.csv LOOP_START / LOOP_END)
 	uint64_t loop_end = 0;   // 0 = end of the file
+	bool ducks_music = true;   // DUCK applies to the music (altsound.csv DUCKS)
+	bool ducks_jingle = false; // DUCK applies to the jingle
+	unsigned int duck_attack_ms = 0;  // ramp to the ducked volume when this stream starts (DUCK_ATTACK)
+	unsigned int duck_release_ms = 0; // ramp back when it ends or is stopped (DUCK_RELEASE)
+	// ducking of this stream by the others (music and jingle): the level its volume is ramped to,
+	// and the release time of the stream that sets it
+	bool duck_applied = false;
+	float duck_level = 1.0f;
+	unsigned int duck_level_release_ms = 0;
 };
 
 // Structure for storing G-Sound ducking profiles
@@ -145,6 +154,10 @@ typedef struct _altsound_sample_info {
 	AltsoundStops stops; // STOPS: streams stopped when the command arrives
 	uint64_t loop_start = 0; // LOOP_START: frame (of the file) where a looping sample repeats from
 	uint64_t loop_end = 0;   // LOOP_END: frame where it jumps back to LOOP_START, 0 = end of the file
+	bool ducks_music = true;          // DUCKS: what DUCK applies to (music, jingle)
+	bool ducks_jingle = false;
+	unsigned int duck_attack_ms = 0;  // DUCK_ATTACK: ramp to the ducked volume when the sample starts
+	unsigned int duck_release_ms = 0; // DUCK_RELEASE: ramp back when it ends or is stopped
 } AltsoundSampleInfo;
 
 // DAR_TODO do we need "duck" here?

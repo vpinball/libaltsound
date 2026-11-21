@@ -324,6 +324,29 @@ void AltsoundCsvParser::parseOptionalField(const string& column, const string& v
 		else
 			entry.loop_end = frame;
 	}
+	else if (column == "DUCKS") {
+		// music and/or jingle, separated by '|' or blanks
+		string tokens = value;
+		std::replace(tokens.begin(), tokens.end(), '|', ' ');
+		std::stringstream ts(tokens);
+		string token;
+		entry.ducks_music = entry.ducks_jingle = false;
+		while (ts >> token) {
+			token = toLowerCase(token);
+			if (token == "music")
+				entry.ducks_music = true;
+			else if (token == "jingle")
+				entry.ducks_jingle = true;
+			else
+				ALT_WARNING(1, "Unknown DUCKS value: %s", token.c_str());
+		}
+	}
+	else if (column == "DUCK_ATTACK") {
+		entry.duck_attack_ms = static_cast<unsigned int>(std::stoul(value));
+	}
+	else if (column == "DUCK_RELEASE") {
+		entry.duck_release_ms = static_cast<unsigned int>(std::stoul(value));
+	}
 	else {
 		ALT_DEBUG(1, "Ignoring unknown column: %s", column.c_str());
 	}

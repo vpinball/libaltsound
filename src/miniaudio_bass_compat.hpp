@@ -71,6 +71,9 @@ unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsig
                                         uint64_t loop_start = 0, uint64_t loop_end = 0);
 bool MiniAudio_ChannelSetVolume(unsigned int hstream, float value);
 bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value);
+// ramps the stream's fader (applied on top of its volume) from its current level to `value` over
+// `ms` milliseconds, 0 = at once
+bool MiniAudio_ChannelSetFade(unsigned int hstream, float value, unsigned int ms);
 unsigned int MiniAudio_ChannelSetSync(unsigned int hstream, unsigned int type, void* proc, void* user);
 bool MiniAudio_ChannelPlay(unsigned int hstream, bool restart);
 bool MiniAudio_ChannelPause(unsigned int hstream);

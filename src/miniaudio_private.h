@@ -12,6 +12,7 @@ ma_result altsound_ma_decoder_read_pcm_frames(ma_decoder* pDecoder, void* pFrame
 ma_result altsound_ma_decoder_seek_to_pcm_frame(ma_decoder* pDecoder, ma_uint64 frameIndex);
 ma_result altsound_ma_decoder_get_length_in_pcm_frames(ma_decoder* pDecoder, ma_uint64* pLength);
 void altsound_ma_decoder_uninit(ma_decoder* pDecoder);
+ma_result altsound_ma_data_source_set_loop_point_in_pcm_frames(ma_decoder* pDecoder, ma_uint64 loopBegInFrames, ma_uint64 loopEndInFrames);
 ma_decoder_config altsound_ma_decoder_config_init(ma_format outputFormat, ma_uint32 outputChannels, ma_uint32 outputSampleRate);
 
 ma_result altsound_ma_engine_init_null_device(ma_uint32 channels, ma_uint32 sampleRate, ma_uint32 periodSizeInFrames,

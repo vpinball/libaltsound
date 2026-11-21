@@ -155,6 +155,8 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	new_stream->loop        = samples[sample_idx].loop;
 	new_stream->gain        = samples[sample_idx].gain;
 	new_stream->group       = samples[sample_idx].group;
+	new_stream->loop_start  = samples[sample_idx].loop_start;
+	new_stream->loop_end    = samples[sample_idx].loop_end;
 
 	const int sample_channel = samples[sample_idx].channel;
 

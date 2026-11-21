@@ -80,22 +80,22 @@ static float level(size_t mark, double t0, double t1)
 
 static fs::path g_root; // <tmp>/altsound_playback_test, the "PinMAME" folder
 
-// mono 16 bit WAV, constant `value` for `seconds`, or the given frames
-static void writeWav(const fs::path& path, const std::vector<int16_t>& frames)
+// mono 16 bit WAV
+static void writeWav(const fs::path& path, const std::vector<int16_t>& frames, uint32_t rate = RATE)
 {
 	std::ofstream f(path, std::ios::binary);
 	auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
 	auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
 	const uint32_t bytes = static_cast<uint32_t>(frames.size() * 2);
 	f.write("RIFF", 4); u32(36 + bytes); f.write("WAVE", 4);
-	f.write("fmt ", 4); u32(16); u16(1); u16(1); u32(RATE); u32(RATE * 2); u16(2); u16(16);
+	f.write("fmt ", 4); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
 	f.write("data", 4); u32(bytes);
 	f.write(reinterpret_cast<const char*>(frames.data()), bytes);
 }
 
-static std::vector<int16_t> constant(float value, double seconds)
+static std::vector<int16_t> constant(float value, double seconds, uint32_t rate = RATE)
 {
-	return std::vector<int16_t>(static_cast<size_t>(seconds * RATE), static_cast<int16_t>(std::lround(value * 32767.0f)));
+	return std::vector<int16_t>(static_cast<size_t>(seconds * rate), static_cast<int16_t>(std::lround(value * 32767.0f)));
 }
 
 static std::vector<int16_t> concat(std::vector<int16_t> a, const std::vector<int16_t>& b)
@@ -114,9 +114,9 @@ struct Pack {
 		fs::create_directories(dir / "samples");
 	}
 
-	void sample(const std::string& name, const std::vector<int16_t>& frames) const
+	void sample(const std::string& name, const std::vector<int16_t>& frames, uint32_t rate = RATE) const
 	{
-		writeWav(dir / "samples" / name, frames);
+		writeWav(dir / "samples" / name, frames, rate);
 	}
 
 	void csv(const std::string& content) const
@@ -270,6 +270,37 @@ static void testStops()
 	expect("control row stopped everything", d, 0.1, 0.35, 0.0f);
 }
 
+// LOOP_START / LOOP_END: the intro plays once, then the part between the loop points repeats
+static void testLoopPoints()
+{
+	Pack pack("loop_points");
+	// intro 0.3 s at 0.1, body 0.4 s at 0.2
+	pack.sample("music.wav", concat(constant(0.1f, 0.3), constant(0.2f, 0.4)));
+	// at 22050 Hz (the loop points are frames of the file): intro 0.2 s at 0.05, body 0.3 s at 0.15,
+	// a tail of 0.3 s at 0.4 after LOOP_END that never plays
+	pack.sample("loop.wav", concat(concat(constant(0.05f, 0.2, 22050), constant(0.15f, 0.3, 22050)),
+		constant(0.4f, 0.3, 22050)), 22050);
+	pack.csv(std::string(HEADER) + ",LOOP_START,LOOP_END\n"
+		"0x0001,0,100,100,100,0,\"music with intro\",\"samples/music.wav\",13230,\n"
+		"0x0002,1,100,100,100,0,\"loop with intro and tail\",\"samples/loop.wav\",4410,11025\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t m = send(0x0001);
+	wait(1.6);
+	const size_t j = send(0x0002);
+	wait(1.6);
+	AltSoundShutdown();
+
+	expect("music intro", m, 0.05, 0.25, 0.1f);
+	expect("music body", m, 0.35, 0.65, 0.2f);
+	expect("music body again, no intro", m, 0.75, 1.05, 0.2f);
+	expect("music body, third pass", m, 1.15, 1.45, 0.2f);
+	expect("music + loop intro (22050 Hz file)", j, 0.03, 0.17, 0.2f + 0.05f);
+	expect("music + loop body", j, 0.23, 0.47, 0.2f + 0.15f);
+	expect("music + loop body again, no tail", j, 0.53, 1.5, 0.2f + 0.15f);
+}
+
 // ---------------------------------------------------------------------------
 
 int main(int argc, const char* argv[])
@@ -282,6 +313,7 @@ int main(int argc, const char* argv[])
 		{ "classic", testClassic },
 		{ "groups", testGroups },
 		{ "stops", testStops },
+		{ "loop_points", testLoopPoints },
 	};
 
 	for (const auto& test : tests) {

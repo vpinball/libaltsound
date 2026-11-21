@@ -73,10 +73,16 @@ Packs can add columns after `FNAME`. They are found by their header name (case d
 order), and an empty field means the default. Older libaltsound versions read only the first eight
 columns and ignore them.
 
-| column   | default | meaning |
-|----------|---------|---------|
-| `GROUP`  | none    | exclusive group (number > 0) of a `CHANNEL -1` sample: a new sample of the group stops the one of the group that plays, as a channel of a DCS sound board does |
-| `STOPS`  | none    | streams stopped when the command arrives, before its own sample starts: `music`, `jingle`, `sfx` (all `CHANNEL -1` samples), `all`, or group numbers, separated by `\|` or blanks, e.g. `jingle\|2\|3` |
+| column       | default | meaning |
+|--------------|---------|---------|
+| `GROUP`      | none    | exclusive group (number > 0) of a `CHANNEL -1` sample: a new sample of the group stops the one of the group that plays, as a channel of a DCS sound board does |
+| `STOPS`      | none    | streams stopped when the command arrives, before its own sample starts: `music`, `jingle`, `sfx` (all `CHANNEL -1` samples), `all`, or group numbers, separated by `\|` or blanks, e.g. `jingle\|2\|3` |
+| `LOOP_START` | `0`  | with `LOOP = 100`: frame of the sample file where the repetition starts. What comes before (an intro) plays once |
+| `LOOP_END`   | end of the file | with `LOOP = 100`: frame where playback jumps back to `LOOP_START` (exclusive) |
+
+Loop points are frames of the file (at its own sample rate), so a recorded loop can be cut
+sample-exact: e.g. music that plays an intro once and then repeats its body
+(`LOOP_START` = length of the intro) needs no separate intro sample.
 
 A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what
 `STOPS` (or `STOP = 1`) names, e.g. a command that ends all running sounds:

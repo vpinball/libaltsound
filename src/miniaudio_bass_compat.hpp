@@ -66,7 +66,9 @@ inline void MiniAudio_ErrorSetCode(int ma_err)
 	g_last_ma_err = ma_err;
 }
 
-unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop);
+// loop_start / loop_end: loop points of a looping stream in frames of the file (0 / 0: the whole file)
+unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop,
+                                        uint64_t loop_start = 0, uint64_t loop_end = 0);
 bool MiniAudio_ChannelSetVolume(unsigned int hstream, float value);
 bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value);
 unsigned int MiniAudio_ChannelSetSync(unsigned int hstream, unsigned int type, void* proc, void* user);

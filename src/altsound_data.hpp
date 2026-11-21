@@ -90,6 +90,8 @@ struct _stream_info {
 	bool loop = false;
 	float gain = 1.0f;
 	int group = 0; // exclusive group of an SFX stream (altsound.csv GROUP), 0 = none
+	uint64_t loop_start = 0; // loop points in frames of the sample file (altsound.csv LOOP_START / LOOP_END)
+	uint64_t loop_end = 0;   // 0 = end of the file
 };
 
 // Structure for storing G-Sound ducking profiles
@@ -141,6 +143,8 @@ typedef struct _altsound_sample_info {
 	// optional altsound.csv columns after FNAME (see README)
 	int group = 0;       // GROUP: exclusive group of a channel -1 sample, 0 = none
 	AltsoundStops stops; // STOPS: streams stopped when the command arrives
+	uint64_t loop_start = 0; // LOOP_START: frame (of the file) where a looping sample repeats from
+	uint64_t loop_end = 0;   // LOOP_END: frame where it jumps back to LOOP_START, 0 = end of the file
 } AltsoundSampleInfo;
 
 // DAR_TODO do we need "duck" here?

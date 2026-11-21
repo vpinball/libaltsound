@@ -211,6 +211,11 @@ bool AltsoundCsvParser::parse(std::vector<AltsoundSampleInfo>& samples_out)
 					parseOptionalField(columns[col], trim(field), entry);
 			}
 
+			if (entry.loop_end != 0 && entry.loop_end <= entry.loop_start) {
+				ALT_WARNING(0, "Sample ID 0x%04X: LOOP_END must come after LOOP_START, loop points ignored", entry.id);
+				entry.loop_start = entry.loop_end = 0;
+			}
+
 			if (entry.fname.empty() && !entry.stop && !entry.stops.any()) {
 				ALT_WARNING(0, "Sample ID 0x%04X has no sample and stops nothing", entry.id);
 			}
@@ -224,6 +229,8 @@ bool AltsoundCsvParser::parse(std::vector<AltsoundSampleInfo>& samples_out)
 						 << ", GAIN = " << std::fixed << std::setprecision(2) << entry.gain
 						 << ", LOOP = " << entry.loop
 						 << ", GROUP = " << entry.group
+						 << ", LOOP_START = " << entry.loop_start
+						 << ", LOOP_END = " << entry.loop_end
 						 << ", NAME = " << entry.name
 						 << ", FNAME = " << entry.fname;
 
@@ -307,6 +314,15 @@ void AltsoundCsvParser::parseOptionalField(const string& column, const string& v
 				ALT_WARNING(1, "Unknown STOPS value: %s", token.c_str());
 			}
 		}
+	}
+	else if (column == "LOOP_START" || column == "LOOP_END") {
+		// in frames of the sample file, so a loop can be cut sample-exact (an intro plays once, then
+		// the body repeats). Only used for looping samples (LOOP = 100)
+		const unsigned long long frame = std::stoull(value);
+		if (column == "LOOP_START")
+			entry.loop_start = frame;
+		else
+			entry.loop_end = frame;
 	}
 	else {
 		ALT_DEBUG(1, "Ignoring unknown column: %s", column.c_str());

@@ -48,6 +48,11 @@ void altsound_ma_decoder_uninit(ma_decoder* pDecoder)
     ma_decoder_uninit(pDecoder);
 }
 
+ma_result altsound_ma_data_source_set_loop_point_in_pcm_frames(ma_decoder* pDecoder, ma_uint64 loopBegInFrames, ma_uint64 loopEndInFrames)
+{
+    return ma_data_source_set_loop_point_in_pcm_frames(pDecoder, loopBegInFrames, loopEndInFrames);
+}
+
 ma_decoder_config altsound_ma_decoder_config_init(ma_format outputFormat, ma_uint32 outputChannels, ma_uint32 outputSampleRate)
 {
     return ma_decoder_config_init(outputFormat, outputChannels, outputSampleRate);

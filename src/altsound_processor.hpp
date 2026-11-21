@@ -50,6 +50,9 @@ public:
 	// External interface to stop currently-playing MUSIC stream
 	bool stopMusic() override;
 
+	// called from the audio thread for every mixed buffer: ends expired DUCK_HOLDs
+	void tick() override;
+
 	// miniaudio SYNCPROC callback when jingle samples end
 	static void ALTSOUNDCALLBACK jingle_callback(unsigned int handle, unsigned int channel, unsigned int data, void *user);
 

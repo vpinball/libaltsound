@@ -17,6 +17,7 @@
 #include "miniaudio_bass_compat.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 
 // NOTE:
@@ -26,6 +27,9 @@
 //
 static AltsoundStreamInfo* cur_mus_stream = nullptr;
 static AltsoundStreamInfo* cur_jin_stream = nullptr;
+
+// number of streams whose DUCK_HOLD has not passed yet (see tick)
+static std::atomic<int> pending_holds{0};
 
 // Instance of global thread synchronization mutex
 extern std::mutex io_mutex;
@@ -161,6 +165,7 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	new_stream->ducks_jingle    = samples[sample_idx].ducks_jingle;
 	new_stream->duck_attack_ms  = samples[sample_idx].duck_attack_ms;
 	new_stream->duck_release_ms = samples[sample_idx].duck_release_ms;
+	new_stream->duck_hold_ms    = samples[sample_idx].duck_hold_ms;
 
 	const int sample_channel = samples[sample_idx].channel;
 
@@ -232,6 +237,9 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	}
 
 	// Duck the music by the lowest ducking value of all channels (including music, jingle)
+	new_stream->started = std::chrono::steady_clock::now();
+	if (new_stream->duck_hold_ms > 0 && new_stream->ducking < 1.0f && new_stream->ducking >= 0.0f)
+		++pending_holds;
 	updateDucking();
 
 	// Play pending sound determined above, if any
@@ -262,6 +270,7 @@ void AltsoundProcessor::init()
 	// reset stream tracking
 	cur_mus_stream = nullptr;
 	cur_jin_stream = nullptr;
+	pending_holds = 0;
 
 	if (!loadSamples()) {
 		ALT_ERROR(0, "FAILED AltsoundProcessor::loadSamples()");
@@ -818,6 +827,42 @@ void AltsoundProcessor::duckStream(AltsoundStreamInfo* target, const bool music)
 
 // ---------------------------------------------------------------------------
 
+void AltsoundProcessor::tick()
+{
+	// Runs on the audio thread for every mixed buffer: ends the ducking of streams whose DUCK_HOLD has
+	// passed. Only takes the mutex while such a hold is pending, and never waits for it (the next
+	// buffer tries again)
+	if (pending_holds.load() == 0)
+		return;
+
+	std::unique_lock<std::mutex> guard(io_mutex, std::try_to_lock);
+	if (!guard.owns_lock())
+		return;
+
+	const auto now = std::chrono::steady_clock::now();
+	int pending = 0;
+	bool expired = false;
+	for (const auto stream : channel_stream) {
+		if (!stream || stream->duck_hold_ms == 0 || stream->duck_expired || stream->ducking >= 1.0f || stream->ducking < 0.0f)
+			continue;
+
+		if (now - stream->started >= std::chrono::milliseconds(stream->duck_hold_ms)) {
+			ALT_INFO(0, "DUCK_HOLD of stream(%u) passed", stream->hstream);
+			stream->duck_expired = true;
+			expired = true;
+		}
+		else {
+			++pending;
+		}
+	}
+	pending_holds = pending;
+
+	if (expired)
+		updateDucking();
+}
+
+// ---------------------------------------------------------------------------
+
 void AltsoundProcessor::applyStops(const AltsoundStops& stops)
 {
 	ALT_DEBUG(0, "BEGIN AltsoundProcessor::applyStops()");
@@ -886,7 +931,7 @@ float AltsoundProcessor::getMinDucking(const AltsoundStreamInfo* target, const b
 
 			num_x_streams++;
 
-			if (stream == target || !(music ? stream->ducks_music : stream->ducks_jingle))
+			if (stream == target || stream->duck_expired || !(music ? stream->ducks_music : stream->ducks_jingle))
 				continue;
 
 			if (stream->ducking < 0) {

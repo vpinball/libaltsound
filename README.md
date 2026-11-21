@@ -70,7 +70,7 @@ ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME
 ### Optional columns
 
 Packs can add columns after `FNAME`. They are found by their header name (case does not matter, any
-order), and an empty field means the default. Older libaltsound versions read only the first eight
+order), and an empty field means the default; an invalid value is logged and ignored. Older libaltsound versions read only the first eight
 columns and ignore them.
 
 | column       | default | meaning |
@@ -81,7 +81,8 @@ columns and ignore them.
 | `LOOP_END`   | end of the file | with `LOOP = 100`: frame where playback jumps back to `LOOP_START` (exclusive) |
 | `DUCKS`      | `music` | what the row's `DUCK` lowers while its sample plays: `music`, `jingle` or both (`music\|jingle`) |
 | `DUCK_ATTACK`  | `0`   | ms to ramp down to the ducked volume when the sample starts |
-| `DUCK_RELEASE` | `0`   | ms to ramp back when the sample ends or is stopped |
+| `DUCK_RELEASE` | `0`   | ms to ramp back when the sample ends or is stopped (or its `DUCK_HOLD` has passed) |
+| `DUCK_HOLD`    | while it plays | ms after the start of the sample until its ducking ends, even if it still plays |
 
 Loop points are frames of the file (at its own sample rate), so a recorded loop can be cut
 sample-exact: e.g. music that plays an intro once and then repeats its body
@@ -89,7 +90,9 @@ sample-exact: e.g. music that plays an intro once and then repeats its body
 
 Each playing music / jingle stream is ducked to the lowest `DUCK` of the samples that duck it. When
 that level goes down, it ramps over the `DUCK_ATTACK` of the sample that ducks it further; when it
-goes back up, over the `DUCK_RELEASE` of the sample that ducked it before. With the defaults the
+goes back up, over the `DUCK_RELEASE` of the sample that ducked it before. `DUCK_ATTACK`,
+`DUCK_HOLD` and `DUCK_RELEASE` give the duck-hold-fade envelope of DCS track programs, which lower
+the music when an effect starts and fade it back after a fixed time, often before the effect ends. With the defaults the
 ducking works as in the classic format: the music only, at once.
 
 A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what

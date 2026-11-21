@@ -39,6 +39,8 @@ namespace fs = std::filesystem;
 
 static constexpr uint32_t RATE = 44100;
 static constexpr float TOLERANCE = 0.012f;
+// in the middle of a ramp: its start varies with the command timing (audio period, thread scheduling)
+static constexpr float RAMP_TOLERANCE = 0.025f;
 
 // ---------------------------------------------------------------------------
 // Output capture
@@ -160,14 +162,14 @@ static void wait(double seconds)
 
 static int g_failures = 0;
 
-static void expect(const char* what, size_t mark, double t0, double t1, float expected)
+static void expect(const char* what, size_t mark, double t0, double t1, float expected, float tolerance = TOLERANCE)
 {
 	// While nothing plays at all, miniaudio's node graph reads no frames and AltSound hands no
 	// buffers to the callback: no output there is silence
 	float got = level(mark, t0, t1);
 	if (std::isnan(got) && expected == 0.0f)
 		got = 0.0f;
-	const bool ok = std::fabs(got - expected) <= TOLERANCE;
+	const bool ok = std::fabs(got - expected) <= tolerance;
 	std::printf("  %-4s %-58s %6.3f (expected %6.3f)\n", ok ? "ok" : "FAIL", what, got, expected);
 	if (!ok)
 		++g_failures;
@@ -326,12 +328,35 @@ static void testDuckingRamps()
 	AltSoundShutdown();
 
 	expect("music + jingle", m, 0.1, 0.45, 0.3f);
-	expect("attack: halfway down after 100 ms", d, 0.08, 0.12, 0.3f - 0.15f * 0.5f);
+	expect("attack: halfway down after 100 ms", d, 0.08, 0.12, 0.3f - 0.15f * 0.5f, RAMP_TOLERANCE);
 	expect("both ducked to 50 %", d, 0.3, 0.9, 0.15f);
-	expect("release: halfway back 200 ms after the end", d, 1.18, 1.22, 0.15f + 0.15f * 0.5f);
+	expect("release: halfway back 200 ms after the end", d, 1.18, 1.22, 0.15f + 0.15f * 0.5f, RAMP_TOLERANCE);
 	expect("both back", d, 1.5, 1.9, 0.3f);
 	expect("classic DUCK: music at once, jingle not ducked", c, 0.02, 0.9, 0.2f * 0.5f + 0.1f);
 	expect("music back at once", c, 1.05, 1.25, 0.3f);
+}
+
+// DUCK_HOLD: the ducking ends after the hold time, while the sample still plays
+static void testDuckHold()
+{
+	Pack pack("duck_hold");
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("speech.wav", constant(0.0f, 1.5)); // silent: only its ducking shows
+	pack.csv(std::string(HEADER) + ",DUCK_HOLD,DUCK_RELEASE\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",,\n"
+		"0x0010,-1,25,100,0,0,\"ducks for 400 ms then releases over 400 ms\",\"samples/speech.wav\",400,400\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	const size_t d = send(0x0010);
+	wait(1.2);
+	AltSoundShutdown();
+
+	expect("ducked to 25 %", d, 0.05, 0.35, 0.05f);
+	expect("release: halfway back 200 ms after the hold", d, 0.58, 0.62, 0.05f + 0.15f * 0.5f, RAMP_TOLERANCE);
+	expect("back to full while the sample still plays", d, 0.85, 1.15, 0.2f);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +373,7 @@ int main(int argc, const char* argv[])
 		{ "stops", testStops },
 		{ "loop_points", testLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },
+		{ "duck_hold", testDuckHold },
 	};
 
 	for (const auto& test : tests) {

@@ -33,6 +33,7 @@
 #include <unordered_map>
 #include <vector>
 #include <string>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 
@@ -96,6 +97,9 @@ struct _stream_info {
 	bool ducks_jingle = false; // DUCK applies to the jingle
 	unsigned int duck_attack_ms = 0;  // ramp to the ducked volume when this stream starts (DUCK_ATTACK)
 	unsigned int duck_release_ms = 0; // ramp back when it ends or is stopped (DUCK_RELEASE)
+	unsigned int duck_hold_ms = 0;    // ducks only this long after its start, 0 = while it plays (DUCK_HOLD)
+	std::chrono::steady_clock::time_point started; // when it started playing
+	bool duck_expired = false;        // DUCK_HOLD has passed: no longer ducks
 	// ducking of this stream by the others (music and jingle): the level its volume is ramped to,
 	// and the release time of the stream that sets it
 	bool duck_applied = false;
@@ -158,6 +162,7 @@ typedef struct _altsound_sample_info {
 	bool ducks_jingle = false;
 	unsigned int duck_attack_ms = 0;  // DUCK_ATTACK: ramp to the ducked volume when the sample starts
 	unsigned int duck_release_ms = 0; // DUCK_RELEASE: ramp back when it ends or is stopped
+	unsigned int duck_hold_ms = 0;    // DUCK_HOLD: ducks only this long after its start, 0 = while it plays
 } AltsoundSampleInfo;
 
 // DAR_TODO do we need "duck" here?

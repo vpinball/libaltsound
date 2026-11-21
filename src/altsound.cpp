@@ -70,6 +70,9 @@ static void AltsoundEngineProcess(void* pUserData, float* pFramesOut, ma_uint64 
     for (const auto& e : ended)
         e.callback(e.hsync, e.hstream, 0, e.userdata);
 
+    if (g_pProcessor)
+        g_pProcessor->tick();
+
     std::lock_guard<std::mutex> lock(g_audioMutex);
     if (g_audioCallback)
         g_audioCallback(pFramesOut, static_cast<size_t>(frameCount), g_sampleRate, g_channels, g_audioUserData);

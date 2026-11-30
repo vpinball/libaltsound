@@ -17,6 +17,7 @@
 #include <mutex>
 
 extern StreamArray channel_stream;
+extern AltsoundLogger alog;
 extern std::unordered_map<unsigned int, _internal_stream_data> g_streamMap;
 extern std::mutex g_streamMapMutex;
 extern uint32_t g_nextStreamId;
@@ -47,7 +48,8 @@ static void MiniAudio_StreamEndCallback(void* pUserData, ma_sound* pSound)
 	}
 }
 
-unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop)
+unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop,
+                                        uint64_t loop_start, uint64_t loop_end)
 {
 	if (file.empty()) {
 		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
@@ -61,6 +63,23 @@ unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsig
 		MiniAudio_ErrorSetCode(result);
 		delete decoder;
 		return MINIAUDIO_NO_STREAM;
+	}
+
+	if (loop && (loop_start != 0 || loop_end != 0)) {
+		// The decoder delivers frames at the engine's rate: convert from the file's rate
+		const uint32_t rate_in = decoder->converter.sampleRateIn;
+		const uint32_t rate_out = decoder->outputSampleRate;
+		auto convert = [&](uint64_t frame) {
+			return (rate_in == 0 || rate_in == rate_out) ? frame : frame * rate_out / rate_in;
+		};
+		const ma_uint64 beg = convert(loop_start);
+		const ma_uint64 end = loop_end ? convert(loop_end) : ~(ma_uint64)0;
+		result = altsound_ma_data_source_set_loop_point_in_pcm_frames(decoder, beg, end);
+		if (result != MA_SUCCESS) {
+			// e.g. LOOP_END beyond the end of the file: loop the whole file
+			ALT_WARNING(0, "Invalid loop points %llu..%llu for %s, looping the whole file",
+			            (unsigned long long)loop_start, (unsigned long long)loop_end, file.c_str());
+		}
 	}
 
 	ma_sound* sound = new ma_sound();
@@ -132,6 +151,30 @@ bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value)
 	}
 
 	value = it->second.volume;
+	MiniAudio_ErrorSetCode(MA_SUCCESS);
+	return true;
+}
+
+bool MiniAudio_ChannelSetFade(unsigned int hstream, float value, unsigned int ms)
+{
+	if (hstream == MINIAUDIO_NO_STREAM) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	std::lock_guard<std::mutex> lock(g_streamMapMutex);
+	auto it = g_streamMap.find(hstream);
+	if (it == g_streamMap.end()) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	if (it->second.sound) {
+		if (ms == 0)
+			altsound_ma_sound_set_fade_in_pcm_frames(it->second.sound, value, value, 0);
+		else
+			altsound_ma_sound_set_fade_in_milliseconds(it->second.sound, -1.0f, value, ms); // -1: from the current level
+	}
 	MiniAudio_ErrorSetCode(MA_SUCCESS);
 	return true;
 }

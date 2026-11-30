@@ -49,6 +49,12 @@ protected:
 
 private: // functions
 
+	// column names of the header row (upper case)
+	static std::vector<string> parseHeader(string line);
+
+	// parse one of the optional columns after FNAME
+	static void parseOptionalField(const string& column, const string& value, AltsoundSampleInfo& entry);
+
 private: // data
 
 	std::filesystem::path altsound_path;

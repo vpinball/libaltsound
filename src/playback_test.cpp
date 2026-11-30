@@ -229,6 +229,35 @@ static void testGroups()
 	expect("b replaced a, c plays on", r, 0.1, 0.5, 0.25f);
 }
 
+// Comment lines above the header, a header written as a comment ("#ID,..."), and a commented-out
+// sample: the optional columns (GROUP) are still found by the header's names
+static void testCommentedHeader()
+{
+	Pack pack("commented_header");
+	pack.sample("a.wav", constant(0.1f, 2.0));
+	pack.sample("b.wav", constant(0.2f, 2.0));
+	pack.csv("# made by a tool\n"
+		"\n"
+		"#" + std::string(HEADER) + ",GROUP\n"
+		"0x0010,-1,100,100,0,0,\"a in group 1\",\"samples/a.wav\",1\n"
+		"  # 0x0011,-1,100,100,0,0,\"b turned off\",\"samples/b.wav\",\n"
+		"0x0012,-1,100,100,0,0,\"b in group 1\",\"samples/b.wav\",1\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t m = send(0x0010);
+	wait(0.5);
+	const size_t r = send(0x0012);
+	wait(0.6);
+	const size_t off = send(0x0011);
+	wait(0.4);
+	AltSoundShutdown();
+
+	expect("a", m, 0.1, 0.4, 0.1f);
+	expect("b replaced a", r, 0.1, 0.5, 0.2f);
+	expect("the commented-out sample plays nothing", off, 0.1, 0.3, 0.2f);
+}
+
 // STOPS and control rows (no sample)
 static void testStops()
 {
@@ -370,6 +399,7 @@ int main(int argc, const char* argv[])
 	const std::vector<std::pair<std::string, std::function<void()>>> tests = {
 		{ "classic", testClassic },
 		{ "groups", testGroups },
+		{ "commented_header", testCommentedHeader },
 		{ "stops", testStops },
 		{ "loop_points", testLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },

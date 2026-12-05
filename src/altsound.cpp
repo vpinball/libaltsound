@@ -464,6 +464,7 @@ ALTSOUNDAPI bool AltSoundInit(const string& pinmamePath, const string& gameName,
 	g_pProcessor->setSkipCount(ini_proc.getSkipCount());
 	g_newSoundCommands = ini_proc.newSoundCommands();
 	g_pProcessor->useLoopPoints(ini_proc.usingLoopPoints());
+	g_pProcessor->setDuckReleaseMs(ini_proc.getDuckReleaseMs());
 
 	// perform processor initialization (load samples, etc)
 	g_pProcessor->init();

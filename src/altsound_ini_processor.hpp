@@ -65,6 +65,9 @@ public:
 	// Return parsed loop points flag
 	bool usingLoopPoints() const;
 
+	// Return parsed duck release time
+	unsigned int getDuckReleaseMs() const;
+
 private: // functions
 
 	// helper function to parse behavior variable values
@@ -101,6 +104,7 @@ private: // data
 	string altsound_format;
 	unsigned int skip_count = 0;
 	bool use_loop_points = false;
+	unsigned int duck_release_ms = 0;
 };
 
 // ----------------------------------------------------------------------------
@@ -140,6 +144,12 @@ inline unsigned int AltsoundIniProcessor::getSkipCount() const {
 
 inline bool AltsoundIniProcessor::usingLoopPoints() const {
 	return use_loop_points;
+}
+
+// ----------------------------------------------------------------------------
+
+inline unsigned int AltsoundIniProcessor::getDuckReleaseMs() const {
+	return duck_release_ms;
 }
 
 #endif // ALTSOUND_INI_PROCESSOR_H

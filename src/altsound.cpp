@@ -466,6 +466,9 @@ ALTSOUNDAPI bool AltSoundInit(const string& pinmamePath, const string& gameName,
 	g_pProcessor->recordSoundCmds(ini_proc.recordSoundCmds());
 	g_pProcessor->setSkipCount(ini_proc.getSkipCount());
 	g_newSoundCommands = ini_proc.newSoundCommands();
+	g_pProcessor->useLoopPoints(ini_proc.usingLoopPoints());
+
+	MiniAudio_ClearLoopPointCache(); // a new session may come with changed sample files
 
 	// perform processor initialization (load samples, etc)
 	g_pProcessor->init();

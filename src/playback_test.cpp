@@ -95,6 +95,23 @@ static void writeWav(const fs::path& path, const std::vector<int16_t>& frames, u
 	f.write(reinterpret_cast<const char*>(frames.data()), bytes);
 }
 
+// mono 16 bit WAV with a forward loop in a smpl chunk (end inclusive, as the spec says)
+static void writeWavSmpl(const fs::path& path, const std::vector<int16_t>& frames, uint32_t rate,
+                         uint32_t loop_start, uint32_t loop_end_inclusive)
+{
+	std::ofstream f(path, std::ios::binary);
+	auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+	auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+	const uint32_t bytes = static_cast<uint32_t>(frames.size() * 2);
+	f.write("RIFF", 4); u32(36 + bytes + 8 + 60); f.write("WAVE", 4);
+	f.write("fmt ", 4); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
+	f.write("data", 4); u32(bytes);
+	f.write(reinterpret_cast<const char*>(frames.data()), bytes);
+	f.write("smpl", 4); u32(60);
+	u32(0); u32(0); u32(1000000000u / rate); u32(60); u32(0); u32(0); u32(0); u32(1); u32(0);
+	u32(0); u32(0); u32(loop_start); u32(loop_end_inclusive); u32(0); u32(0);
+}
+
 static std::vector<int16_t> constant(float value, double seconds, uint32_t rate = RATE)
 {
 	return std::vector<int16_t>(static_cast<size_t>(seconds * rate), static_cast<int16_t>(std::lround(value * 32767.0f)));
@@ -124,6 +141,17 @@ struct Pack {
 	void csv(const std::string& content) const
 	{
 		std::ofstream(dir / "altsound.csv") << content;
+	}
+
+	// sets a key of the altsound.ini that libaltsound wrote with its defaults (start the pack once first)
+	void iniSet(const std::string& key, const std::string& value) const
+	{
+		std::ifstream in(dir / "altsound.ini");
+		std::string text, line;
+		while (std::getline(in, line))
+			text += (line.rfind(key + " ", 0) == 0 || line.rfind(key + "=", 0) == 0 ? key + " = " + value : line) + "\n";
+		in.close();
+		std::ofstream(dir / "altsound.ini") << text;
 	}
 };
 
@@ -332,6 +360,39 @@ static void testLoopPoints()
 	expect("music + loop body again, no tail", j, 0.53, 1.5, 0.2f + 0.15f);
 }
 
+// use_loop_points = 1: loop points stored in the file (smpl chunk), and LOOP_START / LOOP_END of the
+// row winning over them
+static void testFileLoopPoints()
+{
+	Pack pack("file_loop_points");
+	// at 22050 Hz: intro 0.2 s at 0.05, body 0.3 s at 0.15 (the smpl loop), tail 0.3 s at 0.4
+	const auto frames = concat(concat(constant(0.05f, 0.2, 22050), constant(0.15f, 0.3, 22050)),
+		constant(0.4f, 0.3, 22050));
+	writeWavSmpl(pack.dir / "samples" / "loop.wav", frames, 22050, 4410, 11025 - 1);
+	// row 1: the file's loop points; row 2: the same file, looping only its tail from the row's points
+	pack.csv(std::string(HEADER) + ",LOOP_START,LOOP_END\n"
+		"0x0001,0,100,100,100,0,\"smpl loop\",\"samples/loop.wav\",,\n"
+		"0x0002,0,100,100,100,0,\"row loop over smpl\",\"samples/loop.wav\",11025,\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+	AltSoundShutdown();
+	pack.iniSet("use_loop_points", "1");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	const size_t a = send(0x0001);
+	wait(1.6);
+	const size_t b = send(0x0002);
+	wait(1.6);
+	AltSoundShutdown();
+
+	expect("smpl intro", a, 0.03, 0.17, 0.05f);
+	expect("smpl body", a, 0.23, 0.47, 0.15f);
+	expect("smpl body again, no tail", a, 0.53, 1.5, 0.15f);
+	expect("row loop: intro", b, 0.03, 0.17, 0.05f);
+	expect("row loop: tail, not the smpl body", b, 0.53, 1.5, 0.4f);
+}
+
 // DUCKS, DUCK_ATTACK and DUCK_RELEASE: ramped ducking of the music and the jingle
 static void testDuckingRamps()
 {
@@ -402,6 +463,7 @@ int main(int argc, const char* argv[])
 		{ "commented_header", testCommentedHeader },
 		{ "stops", testStops },
 		{ "loop_points", testLoopPoints },
+		{ "file_loop_points", testFileLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },
 		{ "duck_hold", testDuckHold },
 	};

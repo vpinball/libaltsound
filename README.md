@@ -46,6 +46,29 @@ AltSoundPause(false);
 AltSoundShutdown();
 ```
 
+## altsound.ini
+
+Each pack has an `altsound.ini` next to its samples. libaltsound writes one with every option and its description if the pack has none, but an existing file is never rewritten, so a key added later is simply missing from older packs and takes its default value.
+
+The `[system]` section:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `record_sound_cmds` | 0 | 1 writes every received sound command and its time to `cmdlog.txt` in the pack's folder |
+| `new_sound_commands` | 0 | 1 for packs made from the real sound commands of the game, one byte each (PinMAME 3.7 and later, rom2altsound); 0 keeps the command stream older packs were made with |
+| `rom_volume_ctrl` | 1 | 0 ignores the volume commands sent by the ROM |
+| `cmd_skip_count` | 0 | number of commands to ignore at startup |
+| `use_loop_points` | 0 | 1 plays a looping sample that has loop points from its start once, then repeats only the loop |
+
+### Loop points
+
+With `use_loop_points = 1`, a sample that loops (`LOOP` 100 in the AltSound CSV format, the `MUSIC` type in G-Sound, the looping folders of the legacy format) and has loop points plays like the intro + loop music of the real sound board: the part before the loop once, then the loop again and again. A sample without loop points still loops as a whole file. Loop points are read from:
+
+- WAV: the first loop of the `smpl` chunk, a forward loop (start and end in frames);
+- FLAC and Ogg Vorbis: the `LOOPSTART` and `LOOPLENGTH` tags (in frames), as used by many game music tools.
+
+The loop joint is sample-exact: the file is decoded at its own rate and resampled afterwards, so a 44.1 kHz pack on a 48 kHz output does not click at each pass.
+
 ## Building:
 
 #### Windows (x64)

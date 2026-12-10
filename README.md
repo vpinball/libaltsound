@@ -46,6 +46,72 @@ AltSoundPause(false);
 AltSoundShutdown();
 ```
 
+## altsound.csv
+
+The classic AltSound format: one row per sound command after a header row, `#` starts a comment line.
+
+```
+ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME
+0x0001,0,100,100,100,0,"main theme","music/main.ogg"
+0x0042,-1,50,80,0,0,"callout","voice/jackpot.wav"
+```
+
+| column    | meaning |
+|-----------|---------|
+| `ID`      | sound command (hex). Several rows with the same ID: one of them is picked at random |
+| `CHANNEL` | `0` music (one at a time, a new one replaces it), `1` jingle (one at a time), `-1` sound effect / voice (mix freely) |
+| `DUCK`    | music volume in % while the sample plays (the lowest of all playing samples wins). A jingle with `DUCK` < 0 pauses the music until it ends |
+| `GAIN`    | sample volume in % |
+| `LOOP`    | `100` loops the sample until it is stopped |
+| `STOP`    | `1` on a jingle: stops the music |
+| `NAME`    | description |
+| `FNAME`   | sample file, relative to the pack folder |
+
+### Optional columns
+
+Packs can add columns after `FNAME`. They are found by their header name (case does not matter, any
+order), and an empty field means the default; an invalid value is logged and ignored. Older libaltsound versions read only the first eight
+columns and ignore them.
+
+| column       | default | meaning |
+|--------------|---------|---------|
+| `GROUP`      | none    | exclusive group (number > 0) of a `CHANNEL -1` sample: a new sample of the group stops the one of the group that plays, as a channel of a DCS sound board does |
+| `STOPS`      | none    | streams stopped when the command arrives, before its own sample starts: `music`, `jingle`, `sfx` (all `CHANNEL -1` samples), `all`, or group numbers, separated by `\|` or blanks, e.g. `jingle\|2\|3` |
+| `LOOP_START` | `0`  | with `LOOP = 100`: frame of the sample file where the repetition starts. What comes before (an intro) plays once |
+| `LOOP_END`   | end of the file | with `LOOP = 100`: frame where playback jumps back to `LOOP_START` (exclusive) |
+| `DUCKS`      | `music` | what the row's `DUCK` lowers while its sample plays: `music`, `jingle` or both (`music\|jingle`) |
+| `DUCK_ATTACK`  | `0`   | ms to ramp down to the ducked volume when the sample starts |
+| `DUCK_RELEASE` | `0`   | ms to ramp back when the sample ends or is stopped (or its `DUCK_HOLD` has passed) |
+| `DUCK_HOLD`    | while it plays | ms after the start of the sample until its ducking ends, even if it still plays |
+
+Loop points are frames of the file (at its own sample rate), so a recorded loop can be cut
+sample-exact: e.g. music that plays an intro once and then repeats its body
+(`LOOP_START` = length of the intro) needs no separate intro sample.
+
+Each playing music / jingle stream is ducked to the lowest `DUCK` of the samples that duck it. When
+that level goes down, it ramps over the `DUCK_ATTACK` of the sample that ducks it further; when it
+goes back up, over the `DUCK_RELEASE` of the sample that ducked it before. `DUCK_ATTACK`,
+`DUCK_HOLD` and `DUCK_RELEASE` give the duck-hold-fade envelope of DCS track programs, which lower
+the music when an effect starts and fade it back after a fixed time, often before the effect ends. With the defaults the
+ducking works as in the classic format: the music only, at once.
+
+A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what
+`STOPS` (or `STOP = 1`) names, e.g. a command that ends all running sounds:
+
+```
+ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME,STOPS
+0x03E7,-1,100,100,0,0,"stop all",-,all
+```
+
+Older libaltsound versions refuse a pack with an empty `FNAME`; with `-` they load it and the row just
+plays nothing.
+
+## Testing
+
+`altsound_test <cmdlog.txt>` plays a recorded command log through a pack. `altsound_playback_test`
+(also run by `ctest --test-dir build`) checks the playback rules automatically: it writes small packs
+of constant-level samples to the temp folder, sends commands in real time and checks the mixed output.
+
 ## altsound.ini
 
 Each pack has an `altsound.ini` next to its samples. libaltsound writes one with every option and its description if the pack has none, but an existing file is never rewritten, so a key added later is simply missing from older packs and takes its default value.
@@ -62,7 +128,7 @@ The `[system]` section:
 
 ### Loop points
 
-With `use_loop_points = 1`, a sample that loops (`LOOP` 100 in the AltSound CSV format, the `MUSIC` type in G-Sound, the looping folders of the legacy format) and has loop points plays like the intro + loop music of the real sound board: the part before the loop once, then the loop again and again. A sample without loop points still loops as a whole file. Loop points are read from:
+With `use_loop_points = 1`, a sample that loops (`LOOP` 100 in the AltSound CSV format, the `MUSIC` type in G-Sound, the looping folders of the legacy format) and has loop points plays like the intro + loop music of the real sound board: the part before the loop once, then the loop again and again. A sample without loop points still loops as a whole file. The `LOOP_START` / `LOOP_END` columns of an `altsound.csv` row win over the points stored in the file, and apply even with `use_loop_points = 0`. Otherwise loop points are read from:
 
 - WAV: the first loop of the `smpl` chunk, a forward loop (start and end in frames);
 - FLAC and Ogg Vorbis: the `LOOPSTART` and `LOOPLENGTH` tags (in frames), as used by many game music tools.

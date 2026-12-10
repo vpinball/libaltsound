@@ -293,6 +293,19 @@ void altsound_preprocess_commands(int cmd)
 			break;
 		}
 
+		// Stern SPIKE 1: no sound board, PinMAME reports the game's own sound calls, each the 16-bit id of an entry
+		// of the game's sound effect table. One command per id, whatever the source and new_sound_commands: no
+		// pack was ever keyed on anything else
+		case ALTSOUND_HARDWARE_GEN_SPIKE1: {
+			ALT_DEBUG(0, "Hardware Generation: SPIKE1");
+
+			g_cmdData.stored_command = 0;
+			g_cmdData.cmd_counter = 0;
+			g_cmdData.cmd_filter = 0;
+
+			break;
+		}
+
 		// Bally MPU-17/MPU-35 and every generation without a case above: one byte per sound command for the packs
 		// made for the real sound commands as PinMAME 3.7 and later logs them (new_sound_commands = 1), and always
 		// for the commands a driver logs itself (3.6 and before logged only data writes, so no older pack is keyed
@@ -358,6 +371,15 @@ void altsound_postprocess_commands(const unsigned int combined_cmd)
 		case ALTSOUND_HARDWARE_GEN_WS_2:
 			if (((combined_cmd == 0x0000 || (combined_cmd & 0xf0ff) == 0xf000))) { // stop music
 				ALT_INFO(0, "Stopping MUSIC(4)");
+				g_pProcessor->stopMusic();
+			}
+			break;
+
+		// Stern SPIKE 1: calls 3 to 10 are the game's se_quiet_track_0 to _7, which stop what plays on a track;
+		// PinMAME also reports the game's quiet and kill functions as these. Track 0 is the music's
+		case ALTSOUND_HARDWARE_GEN_SPIKE1:
+			if (combined_cmd == 0x0003) { // se_quiet_track_0: stop music
+				ALT_INFO(0, "Stopping MUSIC(5)");
 				g_pProcessor->stopMusic();
 			}
 			break;

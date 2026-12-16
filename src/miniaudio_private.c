@@ -82,6 +82,26 @@ ma_result altsound_ma_engine_init_null_device(ma_uint32 channels, ma_uint32 samp
     return MA_SUCCESS;
 }
 
+ma_result altsound_ma_engine_init_no_device(ma_uint32 channels, ma_uint32 sampleRate,
+    ma_engine_process_proc onProcess, void* pProcessUserData, ma_engine* pEngine)
+{
+    // No device and no audio thread: the host mixes by reading the engine
+    // (altsound_ma_engine_read_pcm_frames), the mixed output still goes
+    // through onProcess.
+    ma_engine_config config = ma_engine_config_init();
+    config.noDevice = MA_TRUE;
+    config.channels = channels;
+    config.sampleRate = sampleRate;
+    config.onProcess = onProcess;
+    config.pProcessUserData = pProcessUserData;
+    return ma_engine_init(&config, pEngine);
+}
+
+ma_result altsound_ma_engine_read_pcm_frames(ma_engine* pEngine, void* pFramesOut, ma_uint64 frameCount, ma_uint64* pFramesRead)
+{
+    return ma_engine_read_pcm_frames(pEngine, pFramesOut, frameCount, pFramesRead);
+}
+
 void altsound_ma_engine_uninit(ma_engine* pEngine)
 {
     ma_engine_uninit(pEngine);

@@ -16,6 +16,9 @@ ma_decoder_config altsound_ma_decoder_config_init(ma_format outputFormat, ma_uin
 
 ma_result altsound_ma_engine_init_null_device(ma_uint32 channels, ma_uint32 sampleRate, ma_uint32 periodSizeInFrames,
     ma_engine_process_proc onProcess, void* pProcessUserData, ma_context* pContext, ma_engine* pEngine);
+ma_result altsound_ma_engine_init_no_device(ma_uint32 channels, ma_uint32 sampleRate,
+    ma_engine_process_proc onProcess, void* pProcessUserData, ma_engine* pEngine);
+ma_result altsound_ma_engine_read_pcm_frames(ma_engine* pEngine, void* pFramesOut, ma_uint64 frameCount, ma_uint64* pFramesRead);
 void altsound_ma_engine_uninit(ma_engine* pEngine);
 void altsound_ma_context_uninit(ma_context* pContext);
 ma_result altsound_ma_engine_start(ma_engine* pEngine);

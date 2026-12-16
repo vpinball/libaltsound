@@ -237,7 +237,7 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	}
 
 	// Duck the music by the lowest ducking value of all channels (including music, jingle)
-	new_stream->started = std::chrono::steady_clock::now();
+	new_stream->started_ms = altsound_mixer_time_ms();
 	if (new_stream->duck_hold_ms > 0 && new_stream->ducking < 1.0f && new_stream->ducking >= 0.0f)
 		++pending_holds;
 	updateDucking();
@@ -839,14 +839,14 @@ void AltsoundProcessor::tick()
 	if (!guard.owns_lock())
 		return;
 
-	const auto now = std::chrono::steady_clock::now();
+	const uint64_t now = altsound_mixer_time_ms();
 	int pending = 0;
 	bool expired = false;
 	for (const auto stream : channel_stream) {
 		if (!stream || stream->duck_hold_ms == 0 || stream->duck_expired || stream->ducking >= 1.0f || stream->ducking < 0.0f)
 			continue;
 
-		if (now - stream->started >= std::chrono::milliseconds(stream->duck_hold_ms)) {
+		if (now - stream->started_ms >= stream->duck_hold_ms) {
 			ALT_INFO(0, "DUCK_HOLD of stream(%u) passed", stream->hstream);
 			stream->duck_expired = true;
 			expired = true;

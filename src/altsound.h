@@ -82,5 +82,14 @@ ALTSOUNDAPI bool AltSoundProcessBoardCommand(const unsigned int board, const uns
 // AltSoundProcessCommand and AltSoundProcessBoardCommand take every command as ALTSOUND_CMD_SRC_DATA
 ALTSOUNDAPI bool AltSoundProcessBoardCommandSrc(const unsigned int board, const unsigned int cmd, ALTSOUND_CMD_SRC src, bool legacyBoard, int attenuation);
 ALTSOUNDAPI void AltSoundPause(bool pause);
+// Host rendering: set before AltSoundInit. AltSound then starts no audio thread of its own and mixes only when
+// the host calls AltSoundRender, on the host's thread. A host that renders as much as its game time advanced
+// keeps AltSound on the game's clock: when the game stands still (paused), what AltSound plays stands still too.
+// Off by default: AltSound mixes in real time on its own thread, as before
+ALTSOUNDAPI void AltSoundSetHostRendering(bool hostRendering);
+// Host rendering only: mixes frameCount frames and hands them to the audio callback before it returns.
+// Returns the frames rendered (0 without host rendering or before AltSoundInit). While nothing plays, the
+// callback gets no frames, which is silence
+ALTSOUNDAPI size_t AltSoundRender(size_t frameCount);
 ALTSOUNDAPI void AltSoundShutdown();
 

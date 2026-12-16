@@ -46,6 +46,24 @@ AltSoundPause(false);
 AltSoundShutdown();
 ```
 
+### Mixing on the host's clock
+
+By default AltSound mixes in real time on an audio thread of its own and hands each buffer to the callback.
+A host with a game clock of its own (a game time that stops while the game is paused) can drive the mixing
+instead: AltSound then has no thread, and mixes only as much as the host renders. What plays follows the
+game's time, and stands still with it.
+
+```c++
+AltSoundSetHostRendering(true); // before AltSoundInit
+AltSoundInit("/Users/jmillard/.pinmame", "gnr_300", 44100, 2, 256);
+AltSoundSetAudioCallback(audio_callback, nullptr);
+
+// Every frame: mix as many frames as the game time advanced. The callback gets them before
+// AltSoundRender returns, on this thread. Times that belong to what plays (DUCK_HOLD) count
+// the rendered time only
+AltSoundRender(static_cast<size_t>((gameTime - lastGameTime) * 44100));
+```
+
 ## altsound.csv
 
 The classic AltSound format: one row per sound command after a header row, `#` starts a comment line.

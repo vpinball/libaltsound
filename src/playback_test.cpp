@@ -449,6 +449,68 @@ static void testDuckHold()
 	expect("back to full while the sample still plays", d, 0.85, 1.15, 0.2f);
 }
 
+// Host rendering: AltSound mixes only what the host renders. A pause of the host (no rendering) stops what
+// plays, and DUCK_HOLD counts the rendered time only
+static size_t g_rendered = 0;
+
+static void render(double seconds)
+{
+	g_rendered += AltSoundRender(static_cast<size_t>(seconds * RATE));
+}
+
+static void testHostRendering()
+{
+	Pack pack("host_rendering");
+	pack.sample("jingle.wav", constant(0.2f, 1.0));
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("speech.wav", constant(0.0f, 1.5)); // silent: only its ducking shows
+	pack.csv(std::string(HEADER) + ",DUCK_HOLD,DUCK_RELEASE\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",,\n"
+		"0x0010,-1,25,100,0,0,\"ducks for 400 ms then releases over 400 ms\",\"samples/speech.wav\",400,400\n"
+		"0x0020,-1,100,100,0,0,\"jingle\",\"samples/jingle.wav\",,\n");
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		g_out.clear();
+	}
+	AltSoundSetHostRendering(true);
+	const bool started = AltSoundInit(g_root.string(), pack.game, RATE, 2, 256);
+	AltSoundSetHostRendering(false); // the other tests mix in real time
+	if (!started)
+		{ ++g_failures; return; }
+	AltSoundSetHardwareGen(ALTSOUND_HARDWARE_GEN_WPCDCS);
+	AltSoundSetAudioCallback(capture, nullptr);
+	g_rendered = 0;
+
+	// a 1 s jingle, paused after 0.4 s for longer than it has left
+	const size_t j = send(0x0020);
+	render(0.4);
+	const size_t beforePause = framesSoFar();
+	wait(0.8);
+	const bool silentPause = framesSoFar() == beforePause;
+	render(1.0);
+	std::printf("  %-4s %-58s\n", silentPause ? "ok" : "FAIL", "no output while the host does not render");
+	if (!silentPause)
+		++g_failures;
+	expect("jingle plays on across the pause", j, 0.05, 0.95, 0.2f);
+	expect("jingle ends after 1 s of rendered time", j, 1.05, 1.35, 0.0f);
+
+	// DUCK_HOLD counts only the rendered time
+	send(0x0001);
+	render(0.3);
+	const size_t d = send(0x0010);
+	render(0.2);
+	wait(0.6);
+	render(1.0);
+	AltSoundShutdown();
+
+	expect("ducked to 25 %, also after the pause", d, 0.05, 0.35, 0.05f);
+	expect("back to full after hold and release", d, 0.85, 1.15, 0.2f);
+	const bool exact = framesSoFar() == g_rendered && g_rendered == static_cast<size_t>(2.9 * RATE + 0.5);
+	std::printf("  %-4s %-58s %zu frames\n", exact ? "ok" : "FAIL", "the output is exactly what was rendered", framesSoFar());
+	if (!exact)
+		++g_failures;
+}
+
 // ---------------------------------------------------------------------------
 
 int main(int argc, const char* argv[])
@@ -466,6 +528,7 @@ int main(int argc, const char* argv[])
 		{ "file_loop_points", testFileLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },
 		{ "duck_hold", testDuckHold },
+		{ "host_rendering", testHostRendering },
 	};
 
 	for (const auto& test : tests) {

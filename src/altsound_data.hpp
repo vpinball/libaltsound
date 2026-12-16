@@ -98,7 +98,7 @@ struct _stream_info {
 	unsigned int duck_attack_ms = 0;  // ramp to the ducked volume when this stream starts (DUCK_ATTACK)
 	unsigned int duck_release_ms = 0; // ramp back when it ends or is stopped (DUCK_RELEASE)
 	unsigned int duck_hold_ms = 0;    // ducks only this long after its start, 0 = while it plays (DUCK_HOLD)
-	std::chrono::steady_clock::time_point started; // when it started playing
+	uint64_t started_ms = 0; // when it started playing, on the mixer clock (altsound_mixer_time_ms)
 	bool duck_expired = false;        // DUCK_HOLD has passed: no longer ducks
 	// ducking of this stream by the others (music and jingle): the level its volume is ramped to,
 	// and the release time of the stream that sets it
@@ -198,5 +198,11 @@ std::string trim(const std::string& str);
 
 // convert string to lowercase
 std::string toLowerCase(const std::string& str);
+
+
+// The clock of the mix in milliseconds: the wall clock while AltSound mixes on its own audio thread, the time
+// rendered so far when the host drives the mixing (AltSoundSetHostRendering). Times that belong to what plays
+// (DUCK_HOLD) run on it, so that they stop when the host stops rendering (the game is paused)
+uint64_t altsound_mixer_time_ms();
 
 #endif // ALTSOUND_DATA_H

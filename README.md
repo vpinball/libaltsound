@@ -60,7 +60,7 @@ ID,CHANNEL,DUCK,GAIN,LOOP,STOP,NAME,FNAME
 |-----------|---------|
 | `ID`      | sound command (hex). Several rows with the same ID: one of them is picked at random |
 | `CHANNEL` | `0` music (one at a time, a new one replaces it), `1` jingle (one at a time), `-1` sound effect / voice (mix freely) |
-| `DUCK`    | music volume in % while the sample plays (the lowest of all playing samples wins). A jingle with `DUCK` < 0 pauses the music until it ends |
+| `DUCK`    | music volume in % while the sample plays (the lowest of all playing samples wins, or their product with `stack_ducking = 1`). A jingle with `DUCK` < 0 pauses the music until it ends |
 | `GAIN`    | sample volume in % |
 | `LOOP`    | `100` loops the sample until it is stopped |
 | `STOP`    | `1` on a jingle: stops the music |
@@ -95,6 +95,11 @@ goes back up, over the `DUCK_RELEASE` of the sample that ducked it before. `DUCK
 the music when an effect starts and fade it back after a fixed time, often before the effect ends. With the defaults the
 ducking works as in the classic format: the music only, at once.
 
+With `stack_ducking = 1` in `altsound.ini`, the `DUCK` values of all the samples that duck a stream
+multiply instead (two samples at 67 give 45: the ducks add up in dB, as on a DCS board). The level
+then goes down over the longest `DUCK_ATTACK` of the samples that start ducking it, and back up over
+the longest `DUCK_RELEASE` of the samples that stop.
+
 A row without a sample (`FNAME` empty or `-`) is a control row: it plays nothing and only stops what
 `STOPS` (or `STOP = 1`) names, e.g. a command that ends all running sounds:
 
@@ -125,6 +130,7 @@ The `[system]` section:
 | `rom_volume_ctrl` | 1 | 0 ignores the volume commands sent by the ROM |
 | `cmd_skip_count` | 0 | number of commands to ignore at startup |
 | `use_loop_points` | 0 | 1 plays a looping sample that has loop points from its start once, then repeats only the loop |
+| `stack_ducking` | 0 | 1 multiplies the ducking values of the samples that duck the same sample at once (the ducks add up in dB) instead of using only the lowest one, in the AltSound and G-Sound formats |
 
 ### Loop points
 

@@ -143,6 +143,12 @@ struct Pack {
 		std::ofstream(dir / "altsound.csv") << content;
 	}
 
+	// a G-Sound pack instead (g-sound.csv: ID,TYPE,GAIN,DUCKING_PROFILE,FNAME)
+	void gsound(const std::string& content) const
+	{
+		std::ofstream(dir / "g-sound.csv") << content;
+	}
+
 	// sets a key of the altsound.ini that libaltsound wrote with its defaults (start the pack once first)
 	void iniSet(const std::string& key, const std::string& value) const
 	{
@@ -449,6 +455,91 @@ static void testDuckHold()
 	expect("back to full while the sample still plays", d, 0.85, 1.15, 0.2f);
 }
 
+// stack_ducking = 1: overlapping ducks multiply, each one ramping with its own DUCK_ATTACK / DUCK_RELEASE
+static void testStackDucking()
+{
+	Pack pack("stack_ducking");
+	pack.sample("music.wav", constant(0.4f, 1.0));
+	pack.sample("long.wav", constant(0.0f, 1.2));  // silent: only its ducking shows
+	pack.sample("short.wav", constant(0.0f, 0.4));
+	pack.csv(std::string(HEADER) + ",DUCK_ATTACK,DUCK_RELEASE\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",,\n"
+		"0x0010,-1,50,100,0,0,\"ducks to 50 for 1.2 s\",\"samples/long.wav\",,\n"
+		"0x0011,-1,50,100,0,0,\"ducks to 50 for 0.4 s with 200 ms ramps\",\"samples/short.wav\",200,200\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	// the classic rule first: the lowest one only
+	send(0x0001);
+	wait(0.3);
+	const size_t a = send(0x0010);
+	wait(0.3);
+	send(0x0011);
+	wait(1.2);
+	AltSoundShutdown();
+	// checked now: the next start clears the captured output
+	expect("lowest only: one duck", a, 0.05, 0.25, 0.2f);
+	expect("lowest only: two ducks, still 50 %", a, 0.55, 0.65, 0.2f);
+
+	pack.iniSet("stack_ducking", "1");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	const size_t d = send(0x0010);
+	wait(0.3);
+	const size_t s = send(0x0011);
+	wait(1.2);
+	AltSoundShutdown();
+
+	expect("one duck: 50 %", d, 0.05, 0.25, 0.2f);
+	expect("attack of the second: halfway after 100 ms", s, 0.08, 0.12, 0.2f - 0.1f * 0.5f, RAMP_TOLERANCE);
+	expect("two ducks: 50 % x 50 %", s, 0.25, 0.38, 0.1f);
+	expect("release of the second: halfway 100 ms after its end", s, 0.48, 0.52, 0.1f + 0.1f * 0.5f, RAMP_TOLERANCE);
+	expect("one duck left: 50 %", s, 0.7, 0.85, 0.2f);
+	expect("the first ends: back at once", s, 1.0, 1.15, 0.4f);
+}
+
+// G-Sound with stack_ducking = 1: a callout and an SFX that both duck the music multiply
+static void testGSoundStackDucking()
+{
+	Pack pack("gsound_stack_ducking");
+	pack.sample("music.wav", constant(0.4f, 1.0));
+	pack.sample("callout.wav", constant(0.0f, 0.8)); // silent: only its ducking shows
+	pack.sample("sfx.wav", constant(0.0f, 0.8));
+	// the default altsound.ini: callout profile 1 lowers the music to 50 %, SFX profile 1 too
+	pack.gsound("ID,TYPE,GAIN,DUCKING_PROFILE,FNAME\n"
+		"0x0001,music,100,0,samples/music.wav\n"
+		"0x0010,callout,100,1,samples/callout.wav\n"
+		"0x0011,sfx,100,1,samples/sfx.wav\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	send(0x0010);
+	const size_t a = send(0x0011);
+	wait(1.0);
+	AltSoundShutdown();
+	// checked now: the next start clears the captured output
+	expect("lowest only: 50 %", a, 0.1, 0.6, 0.2f);
+
+	pack.iniSet("stack_ducking", "1");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	send(0x0010);
+	const size_t d = send(0x0011);
+	wait(1.0);
+	AltSoundShutdown();
+
+	expect("stacked: 50 % x 50 %", d, 0.1, 0.6, 0.1f);
+	expect("both ended: back to full", d, 0.9, 0.98, 0.4f);
+}
+
 // ---------------------------------------------------------------------------
 
 int main(int argc, const char* argv[])
@@ -466,6 +557,8 @@ int main(int argc, const char* argv[])
 		{ "file_loop_points", testFileLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },
 		{ "duck_hold", testDuckHold },
+		{ "stack_ducking", testStackDucking },
+		{ "gsound_stack_ducking", testGSoundStackDucking },
 	};
 
 	for (const auto& test : tests) {

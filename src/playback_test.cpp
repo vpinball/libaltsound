@@ -143,6 +143,12 @@ struct Pack {
 		std::ofstream(dir / "altsound.csv") << content;
 	}
 
+	// a G-Sound pack instead (g-sound.csv: ID,TYPE,GAIN,DUCKING_PROFILE,FNAME)
+	void gsound(const std::string& content) const
+	{
+		std::ofstream(dir / "g-sound.csv") << content;
+	}
+
 	// sets a key of the altsound.ini that libaltsound wrote with its defaults (start the pack once first)
 	void iniSet(const std::string& key, const std::string& value) const
 	{
@@ -449,6 +455,75 @@ static void testDuckHold()
 	expect("back to full while the sample still plays", d, 0.85, 1.15, 0.2f);
 }
 
+// duck_release_ms in altsound.ini: the release ramp of the rows that leave DUCK_RELEASE empty
+static void testDuckReleaseDefault()
+{
+	Pack pack("duck_release_default");
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("speech.wav", constant(0.0f, 0.5)); // silent: only its ducking shows
+	pack.csv(std::string(HEADER) + ",DUCK_RELEASE\n"
+		"0x0001,0,100,100,100,0,\"music\",\"samples/music.wav\",\n"
+		"0x0010,-1,50,100,0,0,\"DUCK_RELEASE empty: the ini default\",\"samples/speech.wav\",\n"
+		"0x0011,-1,50,100,0,0,\"DUCK_RELEASE 0: at once\",\"samples/speech.wav\",0\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+	AltSoundShutdown();
+	pack.iniSet("duck_release_ms", "400");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	const size_t d = send(0x0010);
+	wait(1.3);
+	const size_t c = send(0x0011);
+	wait(1.0);
+	AltSoundShutdown();
+
+	expect("ducked to 50 %", d, 0.1, 0.4, 0.1f);
+	expect("release: halfway back 200 ms after the end", d, 0.68, 0.72, 0.1f + 0.1f * 0.5f, RAMP_TOLERANCE);
+	expect("back to full", d, 1.0, 1.25, 0.2f);
+	expect("ducked again", c, 0.1, 0.4, 0.1f);
+	expect("DUCK_RELEASE 0 wins: back at once", c, 0.55, 0.9, 0.2f);
+}
+
+// G-Sound: the ducking comes back at once by default, over duck_release_ms when it is set
+static void testGSoundDuckRelease()
+{
+	Pack pack("gsound_duck_release");
+	pack.sample("music.wav", constant(0.2f, 1.0));
+	pack.sample("speech.wav", constant(0.0f, 0.5)); // silent: only its ducking shows
+	// the default altsound.ini: SFX ducking profile 1 lowers the music to 50 %
+	pack.gsound("ID,TYPE,GAIN,DUCKING_PROFILE,FNAME\n"
+		"0x0001,music,100,0,samples/music.wav\n"
+		"0x0010,sfx,100,1,samples/speech.wav\n");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	const size_t a = send(0x0010);
+	wait(1.0);
+	AltSoundShutdown();
+	// checked now: the next start clears the captured output
+	expect("default: ducked to 50 %", a, 0.1, 0.4, 0.1f);
+	expect("default: back at once", a, 0.55, 0.9, 0.2f);
+
+	pack.iniSet("duck_release_ms", "400");
+	if (!start(pack))
+		{ ++g_failures; return; }
+
+	send(0x0001);
+	wait(0.3);
+	const size_t d = send(0x0010);
+	wait(1.3);
+	AltSoundShutdown();
+
+	expect("ducked to 50 %", d, 0.1, 0.4, 0.1f);
+	expect("release: halfway back 200 ms after the end", d, 0.68, 0.72, 0.1f + 0.1f * 0.5f, RAMP_TOLERANCE);
+	expect("back to full", d, 1.0, 1.25, 0.2f);
+}
+
 // ---------------------------------------------------------------------------
 
 int main(int argc, const char* argv[])
@@ -466,6 +541,8 @@ int main(int argc, const char* argv[])
 		{ "file_loop_points", testFileLoopPoints },
 		{ "ducking_ramps", testDuckingRamps },
 		{ "duck_hold", testDuckHold },
+		{ "duck_release_default", testDuckReleaseDefault },
+		{ "gsound_duck_release", testGSoundDuckRelease },
 	};
 
 	for (const auto& test : tests) {

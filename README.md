@@ -81,7 +81,7 @@ columns and ignore them.
 | `LOOP_END`   | end of the file | with `LOOP = 100`: frame where playback jumps back to `LOOP_START` (exclusive) |
 | `DUCKS`      | `music` | what the row's `DUCK` lowers while its sample plays: `music`, `jingle` or both (`music\|jingle`) |
 | `DUCK_ATTACK`  | `0`   | ms to ramp down to the ducked volume when the sample starts |
-| `DUCK_RELEASE` | `0`   | ms to ramp back when the sample ends or is stopped (or its `DUCK_HOLD` has passed) |
+| `DUCK_RELEASE` | `duck_release_ms` of `altsound.ini` (`0`) | ms to ramp back when the sample ends or is stopped (or its `DUCK_HOLD` has passed) |
 | `DUCK_HOLD`    | while it plays | ms after the start of the sample until its ducking ends, even if it still plays |
 
 Loop points are frames of the file (at its own sample rate), so a recorded loop can be cut
@@ -125,6 +125,7 @@ The `[system]` section:
 | `rom_volume_ctrl` | 1 | 0 ignores the volume commands sent by the ROM |
 | `cmd_skip_count` | 0 | number of commands to ignore at startup |
 | `use_loop_points` | 0 | 1 plays a looping sample that has loop points from its start once, then repeats only the loop |
+| `duck_release_ms` | 0 | ms over which ducked samples come back to their volume when the sample that ducked them ends. The default for the `altsound.csv` rows that leave `DUCK_RELEASE` empty; in G-Sound it applies to all ducking. 0 restores the volume at once |
 
 ### Loop points
 
